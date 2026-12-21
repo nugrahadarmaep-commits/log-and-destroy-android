@@ -22,6 +22,6 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "tugas-kotlin-uts-umsida"
+rootProject.name = "project db native"
 include(":app")
  

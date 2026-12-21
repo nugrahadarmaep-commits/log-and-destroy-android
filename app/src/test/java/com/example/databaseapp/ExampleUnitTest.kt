@@ -1,4 +1,4 @@
-package com.example.tugasuts
+package com.example.databaseapp
 
 import org.junit.Test
 

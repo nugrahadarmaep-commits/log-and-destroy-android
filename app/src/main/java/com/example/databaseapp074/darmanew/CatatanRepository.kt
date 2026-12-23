@@ -1,5 +1,6 @@
-package com.example.databaseapp.data
+package com.example.databaseapp074.data
 
+import com.example.databaseapp074.security.TokenManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.SerializationException
@@ -7,11 +8,13 @@ import retrofit2.HttpException
 import java.io.IOException
 
 /**
- * Repository menyatukan REST API (Retrofit) untuk catatan dan DataStore untuk preferensi lokal.
+ * Repository menyatukan REST API terproteksi JWT (Retrofit) untuk catatan
+ * dan DataStore untuk preferensi non-sensitif.
  */
 class CatatanRepository(
     private val api: CatatanApiService,
-    private val dataStore: PengaturanDataStore
+    private val dataStore: PengaturanDataStore,
+    private val tokenManager: TokenManager
 ) {
     val namaPengguna: Flow<String> = dataStore.namaPengguna
     val tampilkanIsi: Flow<Boolean> = dataStore.tampilkanIsi
@@ -49,9 +52,16 @@ class CatatanRepository(
         )
     } catch (e: HttpException) {
         val pesanServer = parseErrorMessage(e)
-        Result.failure(
-            Exception(pesanServer ?: "Server bermasalah (HTTP ${e.code()}).")
-        )
+        if (e.code() == 401) {
+            tokenManager.clearToken()
+            Result.failure(
+                SessionExpiredException(pesanServer ?: "Sesi habis, silakan login ulang.")
+            )
+        } else {
+            Result.failure(
+                Exception(pesanServer ?: "Server bermasalah (HTTP ${e.code()}).")
+            )
+        }
     } catch (e: SerializationException) {
         Result.failure(Exception("Format data dari server tidak sesuai."))
     } catch (e: Exception) {

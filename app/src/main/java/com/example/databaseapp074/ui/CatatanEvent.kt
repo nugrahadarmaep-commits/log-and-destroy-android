@@ -1,6 +1,6 @@
-package com.example.databaseapp.ui
+package com.example.databaseapp074.ui
 
-import com.example.databaseapp.data.Catatan
+import com.example.databaseapp074.data.Catatan
 
 /**
  * Semua tindakan pengguna. UI mengirim event, ViewModel memutuskan perubahan state,

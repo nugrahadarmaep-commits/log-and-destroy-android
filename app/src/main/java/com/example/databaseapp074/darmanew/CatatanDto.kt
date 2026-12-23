@@ -1,4 +1,4 @@
-package com.example.databaseapp.data
+package com.example.databaseapp074.data
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable

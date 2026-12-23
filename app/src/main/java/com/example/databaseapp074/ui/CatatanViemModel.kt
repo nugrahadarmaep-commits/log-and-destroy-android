@@ -1,11 +1,13 @@
-package com.example.databaseapp.ui
+package com.example.databaseapp074.ui
 
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.databaseapp.data.CatatanRepository
-import com.example.databaseapp.data.PengaturanDataStore
-import com.example.databaseapp.data.RetrofitClient
+import com.example.databaseapp074.data.CatatanRepository
+import com.example.databaseapp074.data.PengaturanDataStore
+import com.example.databaseapp074.data.RetrofitClient
+import com.example.databaseapp074.data.SessionExpiredException
+import com.example.databaseapp074.security.TokenManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -14,17 +16,50 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 class CatatanViewModel(application: Application) : AndroidViewModel(application) {
+    private val tokenManager = TokenManager(application)
     private val repository = CatatanRepository(
-        api = RetrofitClient.apiService,
-        dataStore = PengaturanDataStore(application)
+        api = RetrofitClient.createCatatanApi(tokenManager),
+        dataStore = PengaturanDataStore(application),
+        tokenManager = tokenManager
     )
 
     private val _uiState = MutableStateFlow(CatatanUiState())
     val uiState: StateFlow<CatatanUiState> = _uiState.asStateFlow()
 
+    private var activeUserId: Long? = null
+
     init {
         amatiPreferensi()
+    }
+
+    fun pastikanDimuatUntukUser(userId: Long) {
+        if (activeUserId == userId) return
+        activeUserId = userId
+        _uiState.update {
+            it.copy(
+                sesiKedaluwarsaPesan = null,
+                catatanYangDiedit = null,
+                judulInput = "",
+                isiInput = "",
+                pesan = null
+            )
+        }
         muatCatatan()
+    }
+
+    fun resetSesiLokal() {
+        activeUserId = null
+        _uiState.update {
+            it.copy(
+                networkState = CatatanNetworkState.Loading,
+                sesiKedaluwarsaPesan = null,
+                catatanYangDiedit = null,
+                judulInput = "",
+                isiInput = "",
+                sedangMenyimpan = false,
+                pesan = null
+            )
+        }
     }
 
     private fun amatiPreferensi() {
@@ -53,12 +88,21 @@ class CatatanViewModel(application: Application) : AndroidViewModel(application)
                     _uiState.update { it.copy(networkState = CatatanNetworkState.Success(daftar)) }
                 }
                 .onFailure { error ->
-                    _uiState.update {
-                        it.copy(
-                            networkState = CatatanNetworkState.Error(
-                                error.message ?: "Gagal memuat catatan."
+                    if (error is SessionExpiredException) {
+                        _uiState.update {
+                            it.copy(
+                                sesiKedaluwarsaPesan = error.message
+                                    ?: "Sesi habis, silakan login ulang."
                             )
-                        )
+                        }
+                    } else {
+                        _uiState.update {
+                            it.copy(
+                                networkState = CatatanNetworkState.Error(
+                                    error.message ?: "Gagal memuat catatan."
+                                )
+                            )
+                        }
                     }
                 }
         }
@@ -137,9 +181,11 @@ class CatatanViewModel(application: Application) : AndroidViewModel(application)
                 repository.perbarui(targetEdit.id, judul, isi)
                     .onSuccess { updated ->
                         _uiState.update { state ->
-                            val daftarLama = (state.networkState as? CatatanNetworkState.Success)?.daftar
-                                ?: emptyList()
-                            val daftarBaru = daftarLama.map { if (it.id == updated.id) updated else it }
+                            val daftarLama =
+                                (state.networkState as? CatatanNetworkState.Success)?.daftar
+                                    ?: emptyList()
+                            val daftarBaru =
+                                daftarLama.map { if (it.id == updated.id) updated else it }
                             state.copy(
                                 networkState = CatatanNetworkState.Success(daftarBaru),
                                 catatanYangDiedit = null,
@@ -150,20 +196,14 @@ class CatatanViewModel(application: Application) : AndroidViewModel(application)
                             )
                         }
                     }
-                    .onFailure { error ->
-                        _uiState.update {
-                            it.copy(
-                                sedangMenyimpan = false,
-                                pesan = error.message ?: "Gagal memperbarui catatan"
-                            )
-                        }
-                    }
+                    .onFailure { error -> tanganiErrorMutasi(error, "Gagal memperbarui catatan") }
             } else {
                 repository.sisipkan(judul, isi)
                     .onSuccess { baru ->
                         _uiState.update { state ->
-                            val daftarLama = (state.networkState as? CatatanNetworkState.Success)?.daftar
-                                ?: emptyList()
+                            val daftarLama =
+                                (state.networkState as? CatatanNetworkState.Success)?.daftar
+                                    ?: emptyList()
                             state.copy(
                                 networkState = CatatanNetworkState.Success(listOf(baru) + daftarLama),
                                 judulInput = "",
@@ -173,14 +213,7 @@ class CatatanViewModel(application: Application) : AndroidViewModel(application)
                             )
                         }
                     }
-                    .onFailure { error ->
-                        _uiState.update {
-                            it.copy(
-                                sedangMenyimpan = false,
-                                pesan = error.message ?: "Gagal menyimpan catatan"
-                            )
-                        }
-                    }
+                    .onFailure { error -> tanganiErrorMutasi(error, "Gagal menyimpan catatan") }
             }
         }
     }
@@ -190,8 +223,9 @@ class CatatanViewModel(application: Application) : AndroidViewModel(application)
             repository.hapusById(id)
                 .onSuccess {
                     _uiState.update { state ->
-                        val daftarLama = (state.networkState as? CatatanNetworkState.Success)?.daftar
-                            ?: emptyList()
+                        val daftarLama =
+                            (state.networkState as? CatatanNetworkState.Success)?.daftar
+                                ?: emptyList()
                         state.copy(
                             networkState = CatatanNetworkState.Success(
                                 daftarLama.filterNot { it.id == id }
@@ -200,11 +234,25 @@ class CatatanViewModel(application: Application) : AndroidViewModel(application)
                         )
                     }
                 }
-                .onFailure { error ->
-                    _uiState.update {
-                        it.copy(pesan = error.message ?: "Gagal menghapus catatan")
-                    }
-                }
+                .onFailure { error -> tanganiErrorMutasi(error, "Gagal menghapus catatan") }
+        }
+    }
+
+    private fun tanganiErrorMutasi(error: Throwable, fallback: String) {
+        if (error is SessionExpiredException) {
+            _uiState.update {
+                it.copy(
+                    sedangMenyimpan = false,
+                    sesiKedaluwarsaPesan = error.message ?: "Sesi habis, silakan login ulang."
+                )
+            }
+        } else {
+            _uiState.update {
+                it.copy(
+                    sedangMenyimpan = false,
+                    pesan = error.message ?: fallback
+                )
+            }
         }
     }
 }

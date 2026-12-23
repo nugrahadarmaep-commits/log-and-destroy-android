@@ -1,4 +1,4 @@
-package com.example.databaseapp
+package com.example.databaseapp074
 
 import org.junit.Test
 

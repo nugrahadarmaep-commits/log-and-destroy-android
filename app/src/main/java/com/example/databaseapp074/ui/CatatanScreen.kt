@@ -1,5 +1,13 @@
-package com.example.databaseapp.ui
+package com.example.databaseapp074.ui
 
+import android.Manifest
+import android.app.Activity
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -24,22 +32,28 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -72,6 +86,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -79,28 +94,57 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.example.databaseapp.data.Catatan
-import com.example.databaseapp.ui.theme.Pertemuan6Theme
+import com.example.databaseapp074.data.Catatan
+import com.example.databaseapp074.data.UserProfileDto
+import com.example.databaseapp074.ui.theme.Pertemuan6Theme
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 /**
- * Layar utama hanya membaca state dan mengirim event ke [CatatanViewModel].
+ * Layar utama catatan terproteksi autentikasi JWT.
  */
 @Composable
-fun CatatanScreen(viewModel: CatatanViewModel = viewModel()) {
+fun CatatanScreen(
+    user: UserProfileDto,
+    onLogout: () -> Unit,
+    onSessionExpired: (String) -> Unit,
+    viewModel: CatatanViewModel = viewModel()
+) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    CatatanContent(state = state, onEvent = viewModel::onEvent)
+
+    LaunchedEffect(user.id) {
+        viewModel.pastikanDimuatUntukUser(user.id)
+    }
+
+    LaunchedEffect(state.sesiKedaluwarsaPesan) {
+        val expiredMsg = state.sesiKedaluwarsaPesan ?: return@LaunchedEffect
+        viewModel.resetSesiLokal()
+        onSessionExpired(expiredMsg)
+    }
+
+    CatatanContent(
+        user = user,
+        state = state,
+        onEvent = viewModel::onEvent,
+        onLogout = {
+            viewModel.resetSesiLokal()
+            onLogout()
+        }
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CatatanContent(
+    user: UserProfileDto,
     state: CatatanUiState,
-    onEvent: (CatatanEvent) -> Unit
+    onEvent: (CatatanEvent) -> Unit,
+    onLogout: () -> Unit
 ) {
     var tampilkanComposer by rememberSaveable { mutableStateOf(false) }
     var tampilkanPengaturan by rememberSaveable { mutableStateOf(false) }
@@ -115,6 +159,7 @@ fun CatatanContent(
 
     val composerTerbuka = tampilkanComposer || state.sedangMengedit
     val judulKosongError = state.pesan?.contains("kosong", ignoreCase = true) == true
+    val namaAktif = state.namaTersimpan.ifBlank { user.nama }
 
     LaunchedEffect(state.pesan) {
         val pesan = state.pesan ?: return@LaunchedEffect
@@ -153,8 +198,8 @@ fun CatatanContent(
                             is CatatanNetworkState.Success -> "${net.daftar.size} catatan"
                         }
                         val subtitle = buildString {
-                            if (state.namaTersimpan.isNotBlank()) {
-                                append(state.namaTersimpan)
+                            if (namaAktif.isNotBlank()) {
+                                append(namaAktif)
                                 append(" · ")
                             }
                             append(infoStatus)
@@ -194,7 +239,7 @@ fun CatatanContent(
                         )
                     }
                     IconButton(onClick = { tampilkanPengaturan = true }) {
-                        val inisial = state.namaTersimpan.trim().firstOrNull()?.uppercaseChar()
+                        val inisial = namaAktif.trim().firstOrNull()?.uppercaseChar()
                         if (inisial != null) {
                             Box(
                                 modifier = Modifier
@@ -213,7 +258,7 @@ fun CatatanContent(
                         } else {
                             Icon(
                                 imageVector = Icons.Outlined.PersonOutline,
-                                contentDescription = "Profil dan pengaturan",
+                                contentDescription = "Profil dan keamanan",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
@@ -341,10 +386,15 @@ fun CatatanContent(
             containerColor = MaterialTheme.colorScheme.surface
         ) {
             PengaturanSheetContent(
+                user = user,
                 namaTersimpan = state.namaTersimpan,
                 namaInput = state.namaInput,
                 tampilkanIsi = state.tampilkanIsi,
-                onEvent = onEvent
+                onEvent = onEvent,
+                onLogout = {
+                    tampilkanPengaturan = false
+                    onLogout()
+                }
             )
         }
     }
@@ -568,7 +618,7 @@ private fun ComposerCatatanContent(
             value = judulInput,
             onValueChange = { onEvent(CatatanEvent.JudulBerubah(it)) },
             label = { Text("Judul") },
-            placeholder = { Text("Misal: Ringkasan REST API") },
+            placeholder = { Text("Misal: Ringkasan Mobile Security") },
             isError = isJudulError,
             enabled = !sedangMenyimpan,
             supportingText = if (isJudulError) {
@@ -634,36 +684,124 @@ private fun ComposerCatatanContent(
 
 @Composable
 private fun PengaturanSheetContent(
+    user: UserProfileDto,
     namaTersimpan: String,
     namaInput: String,
     tampilkanIsi: Boolean,
-    onEvent: (CatatanEvent) -> Unit
+    onEvent: (CatatanEvent) -> Unit,
+    onLogout: () -> Unit
 ) {
+    val context = LocalContext.current
+    var izinKameraAktif by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+                PackageManager.PERMISSION_GRANTED
+        )
+    }
+    var pesanIzinKamera by remember {
+        mutableStateOf(
+            if (izinKameraAktif) "Izin kamera aktif." else "Izin kamera belum diberikan."
+        )
+    }
+    var ditolakPermanen by remember { mutableStateOf(false) }
+
+    val kameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        izinKameraAktif = granted
+        if (granted) {
+            ditolakPermanen = false
+            pesanIzinKamera = "Izin kamera diberikan dan siap dipakai."
+        } else {
+            val activity = context as? Activity
+            val bisaMintaLagi = activity?.let {
+                ActivityCompat.shouldShowRequestPermissionRationale(it, Manifest.permission.CAMERA)
+            } ?: true
+            ditolakPermanen = !bisaMintaLagi
+            pesanIzinKamera = if (ditolakPermanen) {
+                "Izin kamera ditolak permanen. Buka Pengaturan untuk mengaktifkannya."
+            } else {
+                "Izin kamera ditolak. Fitur catatan tetap berjalan normal tanpa kamera."
+            }
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
             .imePadding()
             .navigationBarsPadding()
             .padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Text(
-            text = "Profil & Tampilan",
+            text = "Profil & Keamanan",
             style = MaterialTheme.typography.titleLarge,
             color = MaterialTheme.colorScheme.onSurface
         )
 
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        ) {
+            Row(
+                modifier = Modifier.padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primaryContainer),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = user.nama.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "U",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = user.nama,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = user.email,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer
+                ) {
+                    Text(
+                        text = user.role.uppercase(Locale.ROOT),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
+        }
+
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                text = "Nama aktif: ${namaTersimpan.ifBlank { "Belum diatur" }}",
+                text = "Nama tampilan lokal (DataStore): ${namaTersimpan.ifBlank { user.nama }}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             OutlinedTextField(
                 value = namaInput,
                 onValueChange = { onEvent(CatatanEvent.NamaBerubah(it)) },
-                label = { Text("Nama pengguna") },
-                placeholder = { Text(namaTersimpan.ifBlank { "Masukkan nama Anda" }) },
+                label = { Text("Ubah nama tampilan") },
+                placeholder = { Text(namaTersimpan.ifBlank { user.nama }) },
                 singleLine = true,
                 shape = RoundedCornerShape(12.dp),
                 keyboardOptions = KeyboardOptions(
@@ -680,7 +818,7 @@ private fun PengaturanSheetContent(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(12.dp)
             ) {
-                Text("Simpan nama")
+                Text("Simpan nama tampilan")
             }
         }
 
@@ -708,6 +846,91 @@ private fun PengaturanSheetContent(
                 onCheckedChange = { onEvent(CatatanEvent.TampilkanIsiBerubah(it)) }
             )
         }
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = "Izin Kamera (Runtime Permission)",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = pesanIzinKamera,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        val granted = ContextCompat.checkSelfPermission(
+                            context,
+                            Manifest.permission.CAMERA
+                        ) == PackageManager.PERMISSION_GRANTED
+                        if (granted) {
+                            izinKameraAktif = true
+                            ditolakPermanen = false
+                            pesanIzinKamera = "Izin kamera sudah aktif dan siap dipakai."
+                        } else {
+                            kameraLauncher.launch(Manifest.permission.CAMERA)
+                        }
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.CameraAlt,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(if (izinKameraAktif) "Kamera Aktif" else "Aktifkan Kamera")
+                }
+
+                if (ditolakPermanen) {
+                    OutlinedButton(
+                        onClick = {
+                            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                data = Uri.fromParts("package", context.packageName, null)
+                            }
+                            context.startActivity(intent)
+                        },
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Settings,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Pengaturan")
+                    }
+                }
+            }
+        }
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+        OutlinedButton(
+            onClick = onLogout,
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(12.dp),
+            colors = ButtonDefaults.outlinedButtonColors(
+                contentColor = MaterialTheme.colorScheme.error
+            ),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f))
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Outlined.Logout,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Keluar dari akun")
+        }
     }
 }
 
@@ -716,31 +939,40 @@ private fun formatWaktu(epochMillis: Long): String {
     return pemformat.format(Date(epochMillis))
 }
 
+private val previewUser = UserProfileDto(
+    id = 1L,
+    nama = "Darma Nugraha",
+    email = "darma@umsida.ac.id",
+    role = "mahasiswa"
+)
+
 @Preview(showBackground = true, name = "Success - Light")
 @Composable
 fun CatatanContentPreview() {
     Pertemuan6Theme(darkTheme = false) {
         CatatanContent(
+            user = previewUser,
             state = CatatanUiState(
                 networkState = CatatanNetworkState.Success(
                     listOf(
                         Catatan(
                             id = 1,
-                            judul = "Integrasi REST API & Supabase",
-                            isi = "Retrofit + kotlinx.serialization terhubung ke ElysiaJS + Drizzle ORM.",
+                            judul = "Keamanan JWT & EncryptedSharedPreferences",
+                            isi = "Token disimpan terenkripsi AES-256 dan disuntikkan otomatis oleh AuthInterceptor.",
                             dibuatPada = System.currentTimeMillis()
                         ),
                         Catatan(
                             id = 2,
-                            judul = "Uji Network State Pertemuan 12",
-                            isi = "Cek state Loading, Success, dan Error saat Airplane Mode aktif.",
+                            judul = "Uji 5 Skenario Pertemuan 13",
+                            isi = "Login salah, session persistence, XML terenkripsi, izin kamera, dan FLAG_SECURE.",
                             dibuatPada = System.currentTimeMillis() - 3_600_000L
                         )
                     )
                 ),
                 namaTersimpan = "Darma"
             ),
-            onEvent = {}
+            onEvent = {},
+            onLogout = {}
         )
     }
 }
@@ -750,34 +982,22 @@ fun CatatanContentPreview() {
 fun CatatanDarkPreview() {
     Pertemuan6Theme(darkTheme = true) {
         CatatanContent(
+            user = previewUser,
             state = CatatanUiState(
                 networkState = CatatanNetworkState.Success(
                     listOf(
                         Catatan(
                             id = 1,
-                            judul = "Integrasi REST API & Supabase",
-                            isi = "Retrofit + kotlinx.serialization terhubung ke ElysiaJS + Drizzle ORM.",
+                            judul = "Keamanan JWT & EncryptedSharedPreferences",
+                            isi = "Token disimpan terenkripsi AES-256 dan disuntikkan otomatis oleh AuthInterceptor.",
                             dibuatPada = System.currentTimeMillis()
                         )
                     )
                 ),
                 namaTersimpan = "Darma"
             ),
-            onEvent = {}
-        )
-    }
-}
-
-@Preview(showBackground = true, name = "Loading")
-@Composable
-fun CatatanLoadingPreview() {
-    Pertemuan6Theme {
-        CatatanContent(
-            state = CatatanUiState(
-                networkState = CatatanNetworkState.Loading,
-                namaTersimpan = "Darma"
-            ),
-            onEvent = {}
+            onEvent = {},
+            onLogout = {}
         )
     }
 }
@@ -787,27 +1007,15 @@ fun CatatanLoadingPreview() {
 fun CatatanErrorPreview() {
     Pertemuan6Theme {
         CatatanContent(
+            user = previewUser,
             state = CatatanUiState(
                 networkState = CatatanNetworkState.Error(
                     "Tidak ada koneksi internet atau server tidak terjangkau. Periksa jaringan lalu coba lagi."
                 ),
                 namaTersimpan = "Darma"
             ),
-            onEvent = {}
-        )
-    }
-}
-
-@Preview(showBackground = true, name = "Kosong")
-@Composable
-fun CatatanEmptyPreview() {
-    Pertemuan6Theme {
-        CatatanContent(
-            state = CatatanUiState(
-                networkState = CatatanNetworkState.Success(emptyList()),
-                namaTersimpan = "Darma"
-            ),
-            onEvent = {}
+            onEvent = {},
+            onLogout = {}
         )
     }
 }

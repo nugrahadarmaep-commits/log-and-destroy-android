@@ -1,6 +1,6 @@
-package com.example.databaseapp.ui
+package com.example.databaseapp074.ui
 
-import com.example.databaseapp.data.Catatan
+import com.example.databaseapp074.data.Catatan
 
 /**
  * State eksklusif untuk pemuatan daftar catatan dari REST API.
@@ -13,8 +13,8 @@ sealed interface CatatanNetworkState {
 }
 
 /**
- * Foto seluruh layar pada satu waktu.
- * Daftar catatan berasal dari REST API (Retrofit); nama & saklar isi berasal dari DataStore.
+ * Foto seluruh layar utama catatan pada satu waktu.
+ * Daftar catatan berasal dari REST API terproteksi JWT; preferensi ringan dari DataStore.
  */
 data class CatatanUiState(
     val networkState: CatatanNetworkState = CatatanNetworkState.Loading,
@@ -22,6 +22,7 @@ data class CatatanUiState(
     val isiInput: String = "",
     val sedangMenyimpan: Boolean = false,
     val pesan: String? = null,
+    val sesiKedaluwarsaPesan: String? = null,
     val catatanYangDiedit: Catatan? = null,
     val namaInput: String = "",
     val namaTersimpan: String = "",

@@ -1,4 +1,4 @@
-package com.example.databaseapp.data
+package com.example.databaseapp074.data
 
 import androidx.room.Dao
 import androidx.room.Delete

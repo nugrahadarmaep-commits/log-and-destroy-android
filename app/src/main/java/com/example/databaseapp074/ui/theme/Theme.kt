@@ -1,4 +1,4 @@
-package com.example.databaseapp.ui.theme
+package com.example.databaseapp074.ui.theme
 
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme

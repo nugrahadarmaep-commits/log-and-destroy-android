@@ -57,31 +57,47 @@ com.example.databaseapp074/
 ## Konfigurasi `API_BASE_URL` (Slide 5 — Tanpa Hardcode di Git)
 Tambahkan baris berikut di file `local.properties` (file ini diabaikan oleh `.gitignore`):
 ```properties
-# Contoh untuk server lokal emulator (default jika tidak diisi):
+# Default jika tidak diisi (backend lokal emulator):
 API_BASE_URL=http://10.0.2.2:3000/
 
-# Atau ganti ke URL HTTPS Vercel setelah backend di-deploy:
+# Atau isi URL HTTPS jika backend sudah di-deploy:
 # API_BASE_URL=https://nama-backend-anda.vercel.app/
 ```
 
 ---
 
-## Checklist 5 Pengujian Keamanan Wajib (Pertemuan 13)
-1. **Uji Login Salah:** Masukkan password salah → tampil pesan error, token tidak tersimpan.
-2. **Uji Session Persistence:** Login sukses → tutup aplikasi dari Recent Apps → buka kembali → otomatis masuk ke dashboard catatan.
-3. **Uji Encrypted Storage (Device Explorer):** Buka `/data/data/com.example.databaseapp074/shared_prefs/secure_auth_prefs.xml` → key & value tampak teracak/terenkripsi AES-256.
-4. **Uji Runtime Permission Kamera:** Buka sheet *Profil & Keamanan* → tekan *Aktifkan Kamera* → tolak → muncul pesan ramah tanpa crash (dan tombol *Pengaturan* jika ditolak permanen).
-5. **Uji `FLAG_SECURE`:** Ambil screenshot di Emulator → ditolak / layar hitam.
+## Hasil 5 Pengujian Keamanan Wajib (Emulator `Pixel_API_35`)
+
+| No | Skenario Uji | Hasil |
+|---|---|---|
+| **1** | **Login Salah** (password salah) | **Lulus** — banner *"Email atau password salah"* tampil dan `jwt_token` tidak tersimpan (`secure_auth_prefs.xml` hanya berisi 2 keyset internal). |
+| **2** | **Session Persistence** (tutup paksa / reboot emulator) | **Lulus** — saat dibuka ulang, aplikasi langsung masuk ke Dashboard dengan 3 catatan dari Supabase tanpa meminta login ulang. |
+| **3** | **Encrypted Storage (`AES-256`)** | **Lulus** — `secure_auth_prefs.xml` berisi 3 entri terenkripsi (`AES256_SIV` untuk key, `AES256_GCM` untuk value); tidak ada JWT plaintext (`eyJ...`). |
+| **4** | **Runtime Permission Kamera (Ditolak)** | **Lulus** — pesan ramah *"Izin kamera ditolak. Fitur catatan tetap berjalan normal tanpa kamera."* tampil tanpa crash. |
+| **5** | **`FLAG_SECURE`** (Anti-Screenshot) | **Lulus** — `screencap` saat UI login aktif menghasilkan layar hitam penuh (terblokir oleh sistem Android). |
+
+> **Catatan transparan:** Screenshot visual UI (`01-login`, `01b-login-error`, `02-dashboard`, `02-dashboard-profil`, `02b-camera-denied`, `04-error-retry`) diambil dari aplikasi asli yang berjalan di `Pixel_API_35` sebelum `FLAG_SECURE` diaktifkan kembali pada build final. Screenshot `05-flag-secure.png` diambil saat `FLAG_SECURE` aktif di `MainActivity.kt`.
 
 ---
 
 ## Dokumentasi & Bukti Screenshot
-*(Tambahkan file screenshot hasil pengujian ke folder `docs/screenshots/` sesuai nama file di bawah agar otomatis tampil di README ini.)*
 
-| Bukti | Deskripsi | Preview |
+### 1. Halaman Login & Uji Login Salah
+| Login Bersih | Login Salah (Error Banner) |
+|---|---|
+| ![Halaman Login](docs/screenshots/01-login.png) | ![Login Salah](docs/screenshots/01b-login-error.png) |
+
+### 2. Dashboard Catatan (Supabase + JWT) & Sheet Profil / Izin Kamera
+| Dashboard Catatan | Sheet Profil & Keamanan | Izin Kamera Ditolak (Graceful) |
 |---|---|---|
-| **1. Halaman Login / Register** | Validasi email `@`, password ≥ 6 karakter, `PasswordVisualTransformation`, toggle mata | `docs/screenshots/01-login.png` |
-| **2. Dashboard Catatan & Profil** | Daftar catatan terproteksi JWT, profil user + role, tombol izin Kamera & Logout | `docs/screenshots/02-dashboard-profil.png` |
-| **3. Encrypted Storage (Device Explorer)** | Bukti file `secure_auth_prefs.xml` terenkripsi AES-256 | `docs/screenshots/03-encrypted-xml.png` |
-| **4. Network State (Error + Retry)** | Kondisi offline (Airplane Mode) dengan tombol **Coba Lagi** | `docs/screenshots/04-error-retry.png` |
-| **5. Uji `FLAG_SECURE`** | Bukti proteksi screenshot layar sensitif | `docs/screenshots/05-flag-secure.png` |
+| ![Dashboard Catatan](docs/screenshots/02-dashboard.png) | ![Profil & Keamanan](docs/screenshots/02-dashboard-profil.png) | ![Kamera Ditolak](docs/screenshots/02b-camera-denied.png) |
+
+### 3. Bukti File XML Terenkripsi AES-256 (`secure_auth_prefs.xml`)
+*(Isi asli diekstrak dari `/data/data/com.example.databaseapp074/shared_prefs/secure_auth_prefs.xml` pada emulator `Pixel_API_35` menggunakan `adb shell run-as com.example.databaseapp074 cat shared_prefs/secure_auth_prefs.xml`.)*
+
+![Encrypted XML](docs/screenshots/03-encrypted-xml.png)
+
+### 4. Network State Offline (Airplane Mode + Tombol Coba Lagi) & Uji `FLAG_SECURE`
+| Offline Error + Retry (Airplane Mode) | `FLAG_SECURE` Aktif (Screenshot Diblokir) |
+|---|---|
+| ![Offline Error + Retry](docs/screenshots/04-error-retry.png) | ![FLAG_SECURE](docs/screenshots/05-flag-secure.png) |
